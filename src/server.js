@@ -32,7 +32,7 @@ const PORT = Number(process.env.PORT) || 5000;
 
 async function start() {
   try {
-    if (!process.env.JWT_SECRET) throw new Error("JWT_SECRET is missing from server/.env");
+    if (!process.env.JWT_SECRET) throw new Error("JWT_SECRET is missing from the backend root .env file");
     await connectDB();
     httpServer.listen(PORT, () => console.log(`CrossTalk API listening on port ${PORT}`));
   } catch (error) {
