@@ -1,12 +1,18 @@
 import jwt from "jsonwebtoken";
+import mongoose from "mongoose";
 import User from "../models/User.js";
 import Conversation from "../models/Conversation.js";
 import Message from "../models/Message.js";
 
 function readCookie(cookieHeader, name) {
   if (!cookieHeader) return null;
-  const item = cookieHeader.split(";").map((part) => part.trim()).find((part) => part.startsWith(name + "="));
+  const item = cookieHeader.split(";").map((part) => part.trim())
+    .find((part) => part.startsWith(name + "="));
   return item ? decodeURIComponent(item.slice(name.length + 1)) : null;
+}
+
+function isValidId(value) {
+  return mongoose.Types.ObjectId.isValid(value);
 }
 
 export function setupSocket(io) {
@@ -35,6 +41,9 @@ export function setupSocket(io) {
 
     socket.on("conversation:join", async (payload = {}, acknowledge = () => {}) => {
       try {
+        if (!isValidId(payload.conversationId)) {
+          return acknowledge({ success: false, message: "Invalid conversation ID." });
+        }
         const conversation = await Conversation.findOne({
           _id: payload.conversationId,
           participants: userId
@@ -49,6 +58,9 @@ export function setupSocket(io) {
 
     socket.on("message:send", async (payload = {}, acknowledge = () => {}) => {
       try {
+        if (!isValidId(payload.conversationId)) {
+          return acknowledge({ success: false, message: "Invalid conversation ID." });
+        }
         const text = String(payload.text || "").trim();
         if (!text || text.length > 5000) {
           return acknowledge({ success: false, message: "Message must contain 1–5000 characters." });
@@ -58,6 +70,7 @@ export function setupSocket(io) {
           participants: userId
         });
         if (!conversation) return acknowledge({ success: false, message: "Conversation not found." });
+
         const message = await Message.create({
           conversation: conversation._id,
           sender: userId,
@@ -78,21 +91,37 @@ export function setupSocket(io) {
       }
     });
 
-    socket.on("typing:start", async (payload = {}) => {
-      const conversation = await Conversation.findOne({ _id: payload.conversationId, participants: userId }).select("_id");
-      if (conversation) socket.to(`conversation:${conversation._id}`).emit("typing:update", { conversationId: String(conversation._id), userId, isTyping: true });
-    });
-    socket.on("typing:stop", async (payload = {}) => {
-      const conversation = await Conversation.findOne({ _id: payload.conversationId, participants: userId }).select("_id");
-      if (conversation) socket.to(`conversation:${conversation._id}`).emit("typing:update", { conversationId: String(conversation._id), userId, isTyping: false });
-    });
+    const updateTyping = async (payload, isTyping) => {
+      try {
+        if (!isValidId(payload?.conversationId)) return;
+        const conversation = await Conversation.findOne({
+          _id: payload.conversationId,
+          participants: userId
+        }).select("_id");
+        if (conversation) {
+          socket.to(`conversation:${conversation._id}`).emit("typing:update", {
+            conversationId: String(conversation._id),
+            userId,
+            isTyping
+          });
+        }
+      } catch (error) {
+        console.error("Socket typing error:", error.message);
+      }
+    };
+    socket.on("typing:start", (payload = {}) => updateTyping(payload, true));
+    socket.on("typing:stop", (payload = {}) => updateTyping(payload, false));
 
     socket.on("disconnect", async () => {
-      const remaining = await io.in(userRoom).fetchSockets();
-      if (remaining.length === 0) {
-        const lastSeen = new Date();
-        await User.findByIdAndUpdate(userId, { isOnline: false, lastSeen });
-        io.emit("presence:update", { userId, isOnline: false, lastSeen });
+      try {
+        const remaining = await io.in(userRoom).fetchSockets();
+        if (remaining.length === 0) {
+          const lastSeen = new Date();
+          await User.findByIdAndUpdate(userId, { isOnline: false, lastSeen });
+          io.emit("presence:update", { userId, isOnline: false, lastSeen });
+        }
+      } catch (error) {
+        console.error("Socket disconnect cleanup error:", error.message);
       }
     });
   });
