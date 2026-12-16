@@ -1,7 +1,6 @@
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import { signup, login, me, logout } from "../controllers/authController.js";
-import requireAuth from "../middleware/requireAuth.js";
 
 const router = Router();
 const authLimiter = rateLimit({
@@ -15,6 +14,6 @@ const authLimiter = rateLimit({
 router.post("/auth/signup", authLimiter, signup);
 router.post("/auth/login", authLimiter, login);
 router.get("/auth/me", requireAuth, me);
-router.post("/auth/logout", requireAuth, logout);
+router.post("/auth/logout", logout);
 
 export default router;
